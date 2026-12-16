@@ -1,0 +1,23 @@
+# Builds Study Helper on a Mac in the cloud, so you can download the app without installing Xcode.
+# After a push: GitHub → Actions → the latest run → download "StudyHelper" at the bottom.
+name: Build Study Helper
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Use the newest Xcode (for Apple Intelligence support)
+        run: |
+          XCODE=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+          echo "Using $XCODE"
+          sudo xcode-select -s "$XCODE"
+      - name: Build
+        run: ./build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: StudyHelper
+          path: StudyHelper.zip

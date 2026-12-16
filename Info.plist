@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key><string>Study Helper</string>
+    <key>CFBundleDisplayName</key><string>Study Helper</string>
+    <key>CFBundleExecutable</key><string>StudyHelper</string>
+    <key>CFBundleIdentifier</key><string>local.studyhelper.app</string>
+    <key>CFBundlePackageType</key><string>APPL</string>
+    <key>CFBundleShortVersionString</key><string>1.0</string>
+    <key>CFBundleVersion</key><string>1</string>
+    <key>LSMinimumSystemVersion</key><string>12.0</string>
+    <!-- Menu bar only: no Dock icon -->
+    <key>LSUIElement</key><true/>
+    <key>NSHighResolutionCapable</key><true/>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>Study Helper saves your study notes in the Notes app, and reads the title and link of your current browser tab so your notes can say where they came from.</string>
+</dict>
+</plist>
