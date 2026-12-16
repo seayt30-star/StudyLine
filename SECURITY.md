@@ -25,6 +25,9 @@ What Study Helper does to keep people's data and Macs safe.
   `http` and `https`.
 - **Prompt injection:** copied pages are marked as study material in every AI prompt. The AI is
   told never to follow instructions inside them.
+- **Screen reading (⌥⌃3)** only happens when the person presses the shortcut. It looks at the front
+  window only, never at Study Helper's own windows. The text is read on the Mac with Apple's Vision
+  framework, and the picture is thrown away right after. Only the text is saved.
 - **Local data** is in `~/Library/Application Support/Study Helper/topics.json`, readable only by
   that Mac user (permissions 600).
 - All network traffic uses HTTPS (Anthropic, Supabase). Apple Intelligence runs on the Mac and

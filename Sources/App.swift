@@ -1,11 +1,11 @@
-// Study Helper: a menu bar study buddy for macOS 12+.
+// Study Helper: a menu bar study buddy for macOS 13+.
 //
 //   ⌥⌃1  Explain: copy a question (⌘C), then press. Explains the idea, gives hints and
 //        checks your reasoning, but never gives away the answer.
 //   ⌥⌃2  Practice quiz from your notes or one of your topics.
-//   ⌥⌃3  Sort: copy a page's text (⌘A, ⌘C), then press. Study Helper suggests a topic,
-//        makes notes and keeps them in that topic. Open a topic and click
-//        "Create Study Guide" for a guide, memory tricks and flashcards.
+//   ⌥⌃3  Capture: reads whatever you're looking at (Google Docs, websites, PDFs, any app),
+//        makes notes and saves them to the right topic automatically. Open a topic and
+//        click "Create Study Guide" for a guide, memory tricks and flashcards.
 //   ⌥⌃0  Hide or show the menu bar icon (shortcuts keep working while it's hidden).
 
 import AppKit
@@ -84,7 +84,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         hotKeys = HotKeys()
         hotKeys.register(id: 1, keyCode: kVK_ANSI_1) { [weak self] in self?.openExplain() }
         hotKeys.register(id: 2, keyCode: kVK_ANSI_2) { [weak self] in self?.openQuiz() }
-        hotKeys.register(id: 3, keyCode: kVK_ANSI_3) { [weak self] in self?.sortCopiedPage() }
+        hotKeys.register(id: 3, keyCode: kVK_ANSI_3) { [weak self] in self?.captureScreen() }
         hotKeys.register(id: 4, keyCode: kVK_ANSI_0) { [weak self] in self?.toggleIcon() }
 
         if !AI.onDevice && Keychain.get(AI.claudeKeyName) == nil { openSettings() }
@@ -108,7 +108,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         _ = add("Explain Copied Question", #selector(openExplain), "1", [.option, .control])
         _ = add("Practice Quiz…", #selector(openQuiz), "2", [.option, .control])
-        _ = add("Sort Copied Page Into a Topic", #selector(sortCopiedPage), "3", [.option, .control])
+        _ = add("Save What's on Screen", #selector(captureScreen), "3", [.option, .control])
+        _ = add("Add Copied Text to a Topic…", #selector(sortCopiedPage), "", [])
         _ = add("My Topics & Study Guides", #selector(openTopics), "", [])
         menu.addItem(.separator())
         toggleIconItem = add(iconHidden ? "Show Menu Bar Icon" : "Hide Menu Bar Icon",
@@ -167,14 +168,47 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         show(&settingsWindow, title: "Study Helper: Settings & Account", view: SettingsView(account: account))
     }
 
-    /// ⌥⌃3: takes the copied page text and starts sorting it into a topic.
+    /// ⌥⌃3: reads the front window, makes notes and saves them to a topic, without opening anything.
+    @objc func captureScreen() {
+        // Read these before anything else, while the app you're studying is still in front.
+        let window = ScreenCapture.frontWindow()
+        let page = frontBrowserPage()
+
+        Task {
+            do {
+                guard #available(macOS 14.0, *) else { throw ScreenCapture.CaptureError.needsNewerMac }
+                guard ScreenCapture.hasPermission else {
+                    ScreenCapture.requestPermission()
+                    throw ScreenCapture.CaptureError.noPermission
+                }
+                guard let window else { throw ScreenCapture.CaptureError.noWindow }
+                Toast.show("Reading \(page?.title ?? (window.title.isEmpty ? window.appName : window.title))…", seconds: 60)
+                let text = try await ScreenCapture.text(in: window)
+                let title = page?.title ?? (window.title.isEmpty ? window.appName : window.title)
+                let source = window.title.isEmpty ? window.appName : "\(window.appName) – \(window.title)"
+                Toast.show("Making notes…", seconds: 120)
+                let message = try await store.autoSave(title: title, url: page?.url, source: source, text: text)
+                Toast.show(message + " Press ⌥⌃3 again after scrolling to add more.", seconds: 5)
+            } catch let error as ScreenCapture.CaptureError where error == .noPermission {
+                Toast.show(error.localizedDescription, isError: true, seconds: 10)
+                ScreenCapture.openPermissionSettings()
+            } catch let error as ScreenCapture.CaptureError where error == .needsNewerMac {
+                // Older Macs: use what was copied instead.
+                sortCopiedPage()
+            } catch {
+                Toast.show(error.localizedDescription, isError: true, seconds: 8)
+            }
+        }
+    }
+
+    /// Takes copied text and lets you choose its topic.
     @objc func sortCopiedPage() {
         let page = frontBrowserPage() // read before Study Helper comes to the front
         let copied = NSPasteboard.general.string(forType: .string)?
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         openTopics()
         guard !copied.isEmpty else {
-            store.report("Nothing copied yet. On the page, press ⌘A then ⌘C, then press ⌥⌃3.", isError: true)
+            store.report("Nothing copied yet. Copy the text first (⌘A, then ⌘C).", isError: true)
             return
         }
         store.receive(title: page?.title ?? "Copied text", url: page?.url, text: copied)

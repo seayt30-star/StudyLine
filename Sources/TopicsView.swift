@@ -95,7 +95,7 @@ struct TopicsView: View {
                 }
                 .tag(topic.id)
             }
-            Text("⌥⌃3 on a copied page adds it here.")
+            Text("Press ⌥⌃3 on anything you're studying to add it here.")
                 .font(.caption).foregroundColor(.secondary).padding(12)
         }
         .frame(width: 220)
@@ -104,9 +104,9 @@ struct TopicsView: View {
     private var emptyState: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("Sort what you study into topics").font(.title2.bold())
-            Text("1. On a web page, select the text (⌘A) and copy it (⌘C).")
-            Text("2. Press ⌥⌃3 (Option + Control + 3).")
-            Text("3. Study Helper suggests a topic. Pick it or type your own, then Save.")
+            Text("1. Open what you're studying: a Google Doc, a website, a PDF, anything.")
+            Text("2. Press ⌥⌃3 (Option + Control + 3). Study Helper reads what's on the screen, makes notes and files them under the right topic by itself.")
+            Text("3. Scrolled down to more? Press ⌥⌃3 again. It's added to the same page.")
             Text("4. When you're ready, open the topic and click **Create Study Guide** to get a guide, memory tricks and flashcards.")
         }
         .foregroundColor(.secondary)
@@ -172,6 +172,18 @@ struct TopicsView: View {
                 HStack(alignment: .firstTextBaseline) {
                     Text(item.title).font(.body.weight(.semibold))
                     Spacer()
+                    Menu("Move to…") {
+                        ForEach(store.topics.filter { $0.id != topic.id }) { other in
+                            Button(other.name) { store.moveItem(item.id, from: topic.id, toTopicNamed: other.name) }
+                        }
+                        Divider()
+                        Button("New topic…") {
+                            if let name = askForTopicName() {
+                                store.moveItem(item.id, from: topic.id, toTopicNamed: name)
+                            }
+                        }
+                    }
+                    .fixedSize()
                     Button {
                         store.deleteItem(item.id, from: topic.id)
                     } label: {
@@ -184,6 +196,8 @@ struct TopicsView: View {
                     Text(item.date, style: .date)
                     if let link = item.url, let url = URL(string: link) {
                         Link("Source", destination: url)
+                    } else if let source = item.source {
+                        Text("From \(source)")
                     }
                 }
                 .font(.caption).foregroundColor(.secondary)
@@ -192,6 +206,20 @@ struct TopicsView: View {
             .padding(10)
             .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.secondary.opacity(0.25)))
         }
+    }
+
+    private func askForTopicName() -> String? {
+        let alert = NSAlert()
+        alert.messageText = "Move to a new topic"
+        alert.informativeText = "Topic name:"
+        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
+        alert.accessoryView = field
+        alert.addButton(withTitle: "Move")
+        alert.addButton(withTitle: "Cancel")
+        alert.window.initialFirstResponder = field
+        guard alert.runModal() == .alertFirstButtonReturn else { return nil }
+        let name = field.stringValue.trimmingCharacters(in: .whitespaces)
+        return name.isEmpty ? nil : name
     }
 
     private func confirmDelete(_ topic: Topic) {

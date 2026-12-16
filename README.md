@@ -2,7 +2,13 @@
 
 ## Download
 
-Open **[Releases → Latest build](../../releases/tag/latest)** and download **StudyHelper-Mac.zip**.
+**[Download for Mac](https://github.com/seayt30-star/StudyLine/releases/latest/download/StudyHelper-Mac.zip)**
+(or open [Releases](../../releases/latest)). Unzip it and drag **Study Helper** into Applications or
+onto your desktop.
+
+There's also a download web page in `docs/index.html`. To put it online for free, go to this
+repository's **Settings → Pages**, set **Source** to **Deploy from a branch**, and choose **main** and
+**/docs**. It will then be at `https://seayt30-star.github.io/StudyLine/`.
 
 (A Chrome extension for Chromebooks is in progress on the `chrome-extension` branch.)
 
@@ -16,11 +22,19 @@ It never just hands you answers.
 |---|---|
 | ⌥⌃1 (Option+Control+1) | **Explain.** Copy a question first (⌘C), then press. It explains the idea or gives a hint, and checks your reasoning. |
 | ⌥⌃2 | **Practice quiz** from your notes or one of your topics. |
-| ⌥⌃3 | **Sort into a topic.** On a page, press ⌘A then ⌘C, then ⌥⌃3. Study Helper suggests a topic (pick another or type a new one), makes notes and keeps them there. |
+| ⌥⌃3 | **Save what's on screen.** Works on a Google Doc, a website, a PDF, a Word file or any app. Study Helper reads the window, makes notes, and saves them to the right topic by itself, along with the website's link or the file's name. Scroll and press it again to add more to the same page. |
 | ⌥⌃0 | **Hide/show** the menu bar icon. The shortcuts still work while it's hidden. |
 
+## Screen Recording permission
+The first time you press ⌥⌃3, macOS asks to let Study Helper record the screen. Turn on
+**Study Helper** in System Settings → Privacy & Security → **Screen & System Audio Recording**,
+then quit and reopen Study Helper. It only looks at the front window when you press ⌥⌃3. It reads the
+text on your Mac and never saves the picture. Reading the screen needs macOS 14 or later. On
+macOS 13, copy the text first (⌘A, ⌘C) and ⌥⌃3 uses that instead.
+
 ## Topics, study guides and memorizing
-Open **My Topics & Study Guides** from the menu. Pick a topic, then:
+Open **My Topics & Study Guides** from the menu. If something landed in the wrong topic, use
+**Move to…** on it. Pick a topic, then:
 - **Create Study Guide**: big ideas, key terms, **memory tricks** (acronyms, rhymes, mental
   pictures) and quick self-check questions.
 - **Practice Flashcards**: see the front and think of the answer. Flip the card, then choose

@@ -8,6 +8,13 @@ struct TopicItem: Codable, Identifiable, Hashable {
     var url: String?
     var date = Date()
     var notes: String
+    /// Where it came from when it isn't a web page, like "Preview – Chapter 3.pdf".
+    var source: String?
+    /// The text that was read from the screen or copied (kept so study guides can use it).
+    var originalText: String?
+
+    /// What identifies "the same page or file" when it's captured again.
+    var sourceKey: String { (url ?? source ?? title).lowercased() }
 }
 
 struct Flashcard: Codable, Identifiable, Hashable {
@@ -227,6 +234,62 @@ final class TopicStore: ObservableObject {
         if name.isEmpty { return "General" }
         // Use the existing spelling if it matches a topic the student already has.
         return existing.first { $0.lowercased() == name.lowercased() } ?? name
+    }
+
+    // MARK: Saving automatically (⌥⌃3)
+
+    /// Makes notes from captured text and saves them without asking. If the same page or file
+    /// was saved before, the new notes are added to it; otherwise the AI picks the topic.
+    /// Returns a short message saying where it went.
+    func autoSave(title: String, url: String?, source: String?, text: String) async throws -> String {
+        let text = String(text.prefix(AppConfig.maxInputCharacters))
+        let url = url.flatMap(AppleNotes.safeLink)
+        let key = (url ?? source ?? title).lowercased()
+
+        var notes: [String] = []
+        for part in text.chunks(of: AI.chunkSize) {
+            notes.append(try await AI.ask(system: Prompts.noteTaker, user: "<material>\n\(part)\n</material>")
+                .trimmingCharacters(in: .whitespacesAndNewlines))
+        }
+        let newNotes = notes.joined(separator: "\n")
+        let keptText = String(text.prefix(20_000))
+
+        // Same page or file as before: add to it.
+        for t in data.topics.indices {
+            if let i = data.topics[t].items.firstIndex(where: { $0.sourceKey == key }) {
+                data.topics[t].items[i].notes += "\n" + newNotes
+                let earlier = data.topics[t].items[i].originalText ?? ""
+                data.topics[t].items[i].originalText = String((earlier + "\n\n" + keptText).suffix(20_000))
+                data.topics[t].items[i].date = Date()
+                data.topics[t].updatedAt = Date()
+                let name = data.topics[t].name
+                save()
+                try? AppleNotes.addSection(topic: name, title: title, link: url, notes: newNotes)
+                return "Added more to “\(title)” in \(name)."
+            }
+        }
+
+        let names = data.topics.map(\.name)
+        let answer = try? await AI.ask(system: Prompts.topicPicker(existing: names),
+                                       user: "<material>\nTitle: \(title)\n\n\(text.prefix(3000))\n</material>")
+        let name = Self.cleanTopicName(answer ?? "", existing: names)
+        let item = TopicItem(title: title.isEmpty ? "Notes" : title, url: url, notes: newNotes,
+                             source: url == nil ? source : nil, originalText: keptText)
+        selectedTopicID = add(item, toTopicNamed: name)
+        try? AppleNotes.addSection(topic: name, title: item.title, link: url, notes: newNotes)
+        return "Saved “\(item.title)” to \(name)."
+    }
+
+    /// Moves a saved page to another topic (or a new one).
+    func moveItem(_ itemID: UUID, from topicID: UUID, toTopicNamed rawName: String) {
+        guard let from = data.topics.firstIndex(where: { $0.id == topicID }),
+              let i = data.topics[from].items.firstIndex(where: { $0.id == itemID }) else { return }
+        let name = Self.cleanTopicName(rawName, existing: data.topics.map(\.name))
+        guard name.lowercased() != data.topics[from].name.lowercased() else { return }
+        let item = data.topics[from].items.remove(at: i)
+        data.topics[from].updatedAt = Date()
+        selectedTopicID = add(item, toTopicNamed: name)
+        report("Moved “\(item.title)” to \(name).")
     }
 
     // MARK: Study guides
