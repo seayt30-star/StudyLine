@@ -329,6 +329,7 @@ struct SettingsView: View {
     @State private var aiStatus = AI.statusText
     @State private var email = ""
     @State private var password = ""
+    @State private var screenAllowed = ScreenCapture.hasPermission
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -354,15 +355,37 @@ struct SettingsView: View {
 
             Divider()
 
+            Text("Screen reading (for ⌥⌃3)").font(.headline)
+            if screenAllowed {
+                Text("On. ⌥⌃3 can read the window you're looking at.").foregroundColor(.green)
+            } else {
+                Text("Off. ⌥⌃3 needs this to read Google Docs, websites and files on your screen.")
+                    .foregroundColor(.orange).fixedSize(horizontal: false, vertical: true)
+                HStack {
+                    Button("Turn On Screen Reading") {
+                        ScreenCapture.requestPermission()
+                        ScreenCapture.openPermissionSettings()
+                    }
+                    Button("Check Again") { screenAllowed = ScreenCapture.hasPermission }
+                }
+                Text("In the window that opens, turn on Study Helper (or click + and pick it from Applications). Then quit Study Helper from its 🎓 menu and open it again.")
+                    .font(.callout).foregroundColor(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+
+            Divider()
+
             Text("Shortcuts").font(.headline)
             Text("⌥⌃1   Explain the question you copied")
             Text("⌥⌃2   Practice quiz")
-            Text("⌥⌃3   Sort a copied page into a topic")
+            Text("⌥⌃3   Save what's on screen to a topic")
             Text("⌥⌃0   Hide or show the menu bar icon")
         }
         .padding(20)
         .frame(width: 480)
-        .onAppear { aiStatus = AI.statusText }
+        .onAppear {
+            aiStatus = AI.statusText
+            screenAllowed = ScreenCapture.hasPermission
+        }
     }
 
     @ViewBuilder

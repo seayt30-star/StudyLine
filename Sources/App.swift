@@ -87,7 +87,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         hotKeys.register(id: 3, keyCode: kVK_ANSI_3) { [weak self] in self?.captureScreen() }
         hotKeys.register(id: 4, keyCode: kVK_ANSI_0) { [weak self] in self?.toggleIcon() }
 
-        if !AI.onDevice && Keychain.get(AI.claudeKeyName) == nil { openSettings() }
+        // Open Settings at the start until the AI and screen reading are set up.
+        if (!AI.onDevice && Keychain.get(AI.claudeKeyName) == nil) || !ScreenCapture.hasPermission { openSettings() }
         Task { await account.sync() }
     }
 
@@ -170,40 +171,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// ⌥⌃3: reads the front window, makes notes and saves them to a topic, without opening anything.
     @objc func captureScreen() {
-        // Read these before anything else, while the app you're studying is still in front.
+        // Read these before anything else, while the window you're studying is still in front.
         let window = ScreenCapture.frontWindow()
-        let page = frontBrowserPage()
+        let page = window.flatMap { frontBrowserPage(bundleID: $0.bundleID) }
 
         Task {
             do {
                 guard #available(macOS 14.0, *) else { throw ScreenCapture.CaptureError.needsNewerMac }
-                guard ScreenCapture.hasPermission else {
-                    ScreenCapture.requestPermission()
-                    throw ScreenCapture.CaptureError.noPermission
-                }
                 guard let window else { throw ScreenCapture.CaptureError.noWindow }
-                Toast.show("Reading \(page?.title ?? (window.title.isEmpty ? window.appName : window.title))…", seconds: 60)
-                let text = try await ScreenCapture.text(in: window)
                 let title = page?.title ?? (window.title.isEmpty ? window.appName : window.title)
+                Toast.show("Reading “\(title)”…", seconds: 60)
+                let text = try await ScreenCapture.text(in: window)
                 let source = window.title.isEmpty ? window.appName : "\(window.appName) – \(window.title)"
-                Toast.show("Making notes…", seconds: 120)
+                Toast.show("Making notes on “\(title)”…", seconds: 180)
                 let message = try await store.autoSave(title: title, url: page?.url, source: source, text: text)
-                Toast.show(message + " Press ⌥⌃3 again after scrolling to add more.", seconds: 5)
+                Toast.show(message + "\nScrolled down? Press ⌥⌃3 again to add more.", seconds: 8)
             } catch let error as ScreenCapture.CaptureError where error == .noPermission {
-                Toast.show(error.localizedDescription, isError: true, seconds: 10)
+                ScreenCapture.requestPermission()
+                Toast.show(error.localizedDescription, isError: true, seconds: 20)
                 ScreenCapture.openPermissionSettings()
             } catch let error as ScreenCapture.CaptureError where error == .needsNewerMac {
                 // Older Macs: use what was copied instead.
                 sortCopiedPage()
             } catch {
-                Toast.show(error.localizedDescription, isError: true, seconds: 8)
+                NSSound.beep()
+                Toast.show("Couldn't save that: \(error.localizedDescription)", isError: true, seconds: 12)
             }
         }
     }
 
     /// Takes copied text and lets you choose its topic.
     @objc func sortCopiedPage() {
-        let page = frontBrowserPage() // read before Study Helper comes to the front
+        // Read before Study Helper comes to the front.
+        let page = NSWorkspace.shared.frontmostApplication?.bundleIdentifier.flatMap { frontBrowserPage(bundleID: $0) }
         let copied = NSPasteboard.general.string(forType: .string)?
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         openTopics()
@@ -216,8 +216,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Title and link of the front browser tab. macOS asks once for permission ("Automation");
     /// if the answer is no, pages are saved without a link.
-    private func frontBrowserPage() -> (title: String, url: String)? {
-        guard let id = NSWorkspace.shared.frontmostApplication?.bundleIdentifier else { return nil }
+    private func frontBrowserPage(bundleID id: String) -> (title: String, url: String)? {
         // Only these fixed scripts ever run; nothing from the page is put into them.
         let script: String
         switch id {

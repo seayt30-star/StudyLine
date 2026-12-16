@@ -13,7 +13,7 @@ enum ScreenCapture {
         var errorDescription: String? {
             switch self {
             case .noPermission:
-                return "Study Helper needs permission to see your screen. Turn on Study Helper in System Settings → Privacy & Security → Screen & System Audio Recording, then quit and reopen Study Helper."
+                return "Study Helper needs permission to see your screen. In the Settings window that just opened, turn on Study Helper (if it's not listed, click + and pick it from Applications). Then quit Study Helper from its 🎓 menu and open it again."
             case .noWindow:
                 return "Click the window you want to study first, then press ⌥⌃3."
             case .noText:
@@ -43,32 +43,46 @@ enum ScreenCapture {
         }
     }
 
-    /// Finds the front window of the app you're using (never Study Helper's own windows).
+    /// Finds the window you're looking at: the frontmost normal window that isn't Study Helper's own.
+    /// (If a Study Helper window is in front, it uses the window right behind it.)
     static func frontWindow() -> FrontWindow? {
-        guard let app = NSWorkspace.shared.frontmostApplication,
-              app.processIdentifier != ProcessInfo.processInfo.processIdentifier,
-              let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
+        let me = ProcessInfo.processInfo.processIdentifier
+        guard let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements],
                                                        kCGNullWindowID) as? [[String: Any]]
         else { return nil }
-        // The list goes from the front window to the back.
-        for info in windows {
-            guard (info[kCGWindowOwnerPID as String] as? pid_t) == app.processIdentifier,
+        let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        // Windows that could be the one you're studying, front to back.
+        let candidates = windows.filter { info in
+            guard let pid = info[kCGWindowOwnerPID as String] as? pid_t, pid != me,
                   (info[kCGWindowLayer as String] as? Int) == 0,
-                  let id = info[kCGWindowNumber as String] as? CGWindowID else { continue }
-            if let bounds = info[kCGWindowBounds as String] as? [String: CGFloat],
-               (bounds["Width"] ?? 0) < 200 || (bounds["Height"] ?? 0) < 150 { continue }
-            return FrontWindow(windowID: id,
-                               title: (info[kCGWindowName as String] as? String ?? "").cleanedName(limit: 120),
-                               appName: app.localizedName ?? "App",
-                               bundleID: app.bundleIdentifier ?? "")
+                  (info[kCGWindowAlpha as String] as? Double ?? 1) > 0,
+                  info[kCGWindowNumber as String] is CGWindowID else { return false }
+            let bounds = info[kCGWindowBounds as String] as? [String: CGFloat] ?? [:]
+            return (bounds["Width"] ?? 0) >= 200 && (bounds["Height"] ?? 0) >= 150
         }
-        return nil
+        // Prefer the app you're using; otherwise the top window on screen.
+        guard let info = candidates.first(where: { ($0[kCGWindowOwnerPID as String] as? pid_t) == front })
+                ?? candidates.first,
+              let id = info[kCGWindowNumber as String] as? CGWindowID,
+              let pid = info[kCGWindowOwnerPID as String] as? pid_t else { return nil }
+        let app = NSRunningApplication(processIdentifier: pid)
+        return FrontWindow(windowID: id,
+                           title: (info[kCGWindowName as String] as? String ?? "").cleanedName(limit: 120),
+                           appName: app?.localizedName ?? info[kCGWindowOwnerName as String] as? String ?? "App",
+                           bundleID: app?.bundleIdentifier ?? "")
     }
 
     /// Takes a picture of one window and returns the text in it.
+    /// The first time, macOS shows its "record this computer's screen" question.
     @available(macOS 14.0, *)
     static func text(in window: FrontWindow) async throws -> String {
-        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        let content: SCShareableContent
+        do {
+            content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        } catch {
+            if !hasPermission { throw CaptureError.noPermission }
+            throw error
+        }
         guard let scWindow = content.windows.first(where: { $0.windowID == window.windowID }) else {
             throw CaptureError.noWindow
         }
@@ -77,9 +91,15 @@ enum ScreenCapture {
         config.width = Int(scWindow.frame.width * scale)
         config.height = Int(scWindow.frame.height * scale)
         config.showsCursor = false
-        let image = try await SCScreenshotManager.captureImage(
-            contentFilter: SCContentFilter(desktopIndependentWindow: scWindow),
-            configuration: config)
+        let image: CGImage
+        do {
+            image = try await SCScreenshotManager.captureImage(
+                contentFilter: SCContentFilter(desktopIndependentWindow: scWindow),
+                configuration: config)
+        } catch {
+            if !hasPermission { throw CaptureError.noPermission }
+            throw error
+        }
         let text = try await recognizeText(in: image)
         guard text.trimmingCharacters(in: .whitespacesAndNewlines).count >= 20 else { throw CaptureError.noText }
         return text

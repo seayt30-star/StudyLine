@@ -29,7 +29,7 @@ enum AI {
     }
 
     /// How much text the on-device model reads at once (its memory is small).
-    static let onDeviceChunk = 6000
+    static let onDeviceChunk = 4000
 
     /// How much text to send per request with the current AI.
     static var chunkSize: Int { onDevice ? onDeviceChunk : AppConfig.maxInputCharacters }

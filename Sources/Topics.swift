@@ -246,12 +246,22 @@ final class TopicStore: ObservableObject {
         let url = url.flatMap(AppleNotes.safeLink)
         let key = (url ?? source ?? title).lowercased()
 
-        var notes: [String] = []
-        for part in text.chunks(of: AI.chunkSize) {
-            notes.append(try await AI.ask(system: Prompts.noteTaker, user: "<material>\n\(part)\n</material>")
-                .trimmingCharacters(in: .whitespacesAndNewlines))
+        // Make notes with the AI. If the AI can't right now, still save the page (with its text)
+        // so nothing is lost; notes and the topic can be sorted out later.
+        let newNotes: String
+        var aiProblem: String?
+        do {
+            var notes: [String] = []
+            for part in text.chunks(of: AI.chunkSize) {
+                notes.append(try await AI.ask(system: Prompts.noteTaker, user: "<material>\n\(part)\n</material>")
+                    .trimmingCharacters(in: .whitespacesAndNewlines))
+            }
+            newNotes = notes.joined(separator: "\n")
+        } catch {
+            aiProblem = error.localizedDescription
+            newNotes = String(text.prefix(3000))
         }
-        let newNotes = notes.joined(separator: "\n")
+        let warning = aiProblem.map { "\nNo AI notes this time (\($0)), so the page's text was saved instead." } ?? ""
         let keptText = String(text.prefix(20_000))
 
         // Same page or file as before: add to it.
@@ -265,19 +275,22 @@ final class TopicStore: ObservableObject {
                 let name = data.topics[t].name
                 save()
                 try? AppleNotes.addSection(topic: name, title: title, link: url, notes: newNotes)
-                return "Added more to “\(title)” in \(name)."
+                return "Added more to “\(title)” in \(name)." + warning
             }
         }
 
         let names = data.topics.map(\.name)
-        let answer = try? await AI.ask(system: Prompts.topicPicker(existing: names),
+        var answer: String? = "Unsorted"
+        if aiProblem == nil {
+            answer = try? await AI.ask(system: Prompts.topicPicker(existing: names),
                                        user: "<material>\nTitle: \(title)\n\n\(text.prefix(3000))\n</material>")
+        }
         let name = Self.cleanTopicName(answer ?? "", existing: names)
         let item = TopicItem(title: title.isEmpty ? "Notes" : title, url: url, notes: newNotes,
                              source: url == nil ? source : nil, originalText: keptText)
         selectedTopicID = add(item, toTopicNamed: name)
         try? AppleNotes.addSection(topic: name, title: item.title, link: url, notes: newNotes)
-        return "Saved “\(item.title)” to \(name)."
+        return "Saved “\(item.title)” to \(name)." + warning
     }
 
     /// Moves a saved page to another topic (or a new one).
