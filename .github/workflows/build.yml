@@ -1,12 +1,33 @@
-# Builds Study Helper on a Mac in the cloud, so you can download the app without installing Xcode.
-# After a push: GitHub → Actions → the latest run → download "StudyHelper" at the bottom.
+# Builds Study Helper and puts the downloads on the "Latest build" release:
+#   StudyHelper-Mac.zip     the Mac app
+#   StudyHelper-Chrome.zip  the Chrome extension (Chromebooks, Macs, Windows)
+# Find them under Releases on the repository's main page.
 name: Build Study Helper
 on:
   push:
+    branches: [main]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
+env:
+  GH_TOKEN: ${{ github.token }}
+  NOTES: "Newest build of Study Helper. Mac: unzip StudyHelper-Mac.zip and drag Study Helper into Applications (the first time, System Settings → Privacy & Security → Open Anyway). Chrome: unzip StudyHelper-Chrome.zip, open chrome://extensions, turn on Developer mode, click Load unpacked and pick the extension folder."
+
 jobs:
-  build:
+  chrome:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Zip the Chrome extension
+        run: cd chrome && zip -r ../StudyHelper-Chrome.zip extension
+      - name: Publish
+        run: |
+          gh release view latest >/dev/null 2>&1 || gh release create latest --title "Latest build" --notes "$NOTES" --latest || true
+          gh release upload latest StudyHelper-Chrome.zip --clobber
+
+  mac:
     # Intel Macs: GitHub often has no Apple-silicon Macs free. They still build for both kinds of Mac.
     runs-on: macos-15-intel
     timeout-minutes: 30
@@ -19,7 +40,12 @@ jobs:
           sudo xcode-select -s "$XCODE"
       - name: Build
         run: ./build.sh
+      - name: Publish
+        run: |
+          mv StudyHelper.zip StudyHelper-Mac.zip
+          gh release view latest >/dev/null 2>&1 || gh release create latest --title "Latest build" --notes "$NOTES" --latest || true
+          gh release upload latest StudyHelper-Mac.zip --clobber
       - uses: actions/upload-artifact@v4
         with:
-          name: StudyHelper
-          path: StudyHelper.zip
+          name: StudyHelper-Mac
+          path: StudyHelper-Mac.zip

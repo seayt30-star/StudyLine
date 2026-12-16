@@ -1,4 +1,14 @@
-# StudyLine: Study Helper for Mac
+# StudyLine: Study Helper
+
+## Download
+
+Open **[Releases → Latest build](../../releases/tag/latest)** and download:
+- **StudyHelper-Mac.zip**: the Mac app (this page).
+- **StudyHelper-Chrome.zip**: the Chrome extension for Chromebooks, Macs and Windows. See [chrome/README.md](chrome/README.md).
+
+---
+
+## Mac app
 
 A small Mac menu bar app (a graduation-cap icon next to your clock) for studying. It explains
 ideas, sorts what you read into topics, and turns them into study guides and flashcards.
@@ -31,8 +41,8 @@ other Macs. To turn accounts on, see [accounts/README.md](accounts/README.md). S
 are in [SECURITY.md](SECURITY.md).
 
 ## Get the app
-**Easiest:** open this repository's **Actions** tab, click the latest **Build Study Helper** run,
-and download **StudyHelper** at the bottom. GitHub builds it on a Mac for you.
+**Easiest:** download **StudyHelper-Mac.zip** from [Releases](../../releases/tag/latest). GitHub
+builds it on a Mac every time the code changes. Unzip it and drag **Study Helper** into Applications.
 
 **Or build it yourself on a Mac:**
 ```bash
@@ -48,6 +58,6 @@ Go to **System Settings → Privacy & Security** and click **Open Anyway**. The 
 save notes, choose **Allow** when macOS asks about controlling Notes.
 
 ## Code
-`Sources/` has the app code: `App.swift` (menu and shortcuts), `Topics.swift` (topics, study guides,
+`chrome/` has the Chrome extension and its optional server. `Sources/` has the Mac app code: `App.swift` (menu and shortcuts), `Topics.swift` (topics, study guides,
 flashcards), `Account.swift` (email accounts and sync), `AI.swift` (Apple Intelligence or Claude),
 `AppleNotes.swift`, `Prompts.swift`, and the windows in `TopicsView.swift` and `StudyViews.swift`.
