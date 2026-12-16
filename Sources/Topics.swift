@@ -183,15 +183,17 @@ final class TopicStore: ObservableObject {
         let name = Self.cleanTopicName(suggestion, existing: data.topics.map(\.name))
         working = true
         report("Making notes for “\(name)”…")
-        Task {
+        workTask = Task {
             do {
                 let parts = page.text.chunks(of: AI.chunkSize)
                 var notes: [String] = []
                 for (index, part) in parts.enumerated() {
+                    try Task.checkCancellation()
                     if parts.count > 1 { report("Making notes… (part \(index + 1) of \(parts.count))") }
                     let text = try await AI.ask(system: Prompts.noteTaker, user: "<material>\n\(part)\n</material>")
                     notes.append(text.trimmingCharacters(in: .whitespacesAndNewlines))
                 }
+                try Task.checkCancellation()
                 let item = TopicItem(title: page.title.isEmpty ? "Notes" : page.title,
                                      url: page.url.flatMap(AppleNotes.safeLink),
                                      notes: notes.joined(separator: "\n"))
@@ -205,10 +207,23 @@ final class TopicStore: ObservableObject {
                     report("Saved to “\(name)” in Study Helper. \(error.localizedDescription)", isError: true)
                 }
             } catch {
-                report(error.localizedDescription, isError: true)
+                if Task.isCancelled || error is CancellationError {
+                    report("Stopped. Nothing was saved.")
+                } else {
+                    report(error.localizedDescription, isError: true)
+                }
             }
             working = false
+            workTask = nil
         }
+    }
+
+    /// Notes or a study guide being made right now (so the Stop button can cancel it).
+    private var workTask: Task<Void, Never>?
+
+    /// The Stop button: cancels the notes or study guide being made.
+    func stopWorking() {
+        workTask?.cancel()
     }
 
     @discardableResult
@@ -253,14 +268,17 @@ final class TopicStore: ObservableObject {
         do {
             var notes: [String] = []
             for part in text.chunks(of: AI.chunkSize) {
+                try Task.checkCancellation()
                 notes.append(try await AI.ask(system: Prompts.noteTaker, user: "<material>\n\(part)\n</material>")
                     .trimmingCharacters(in: .whitespacesAndNewlines))
             }
             newNotes = notes.joined(separator: "\n")
         } catch {
+            if Task.isCancelled || error is CancellationError { throw CancellationError() }
             aiProblem = error.localizedDescription
             newNotes = String(text.prefix(3000))
         }
+        try Task.checkCancellation()
         let warning = aiProblem.map { "\nNo AI notes this time (\($0)), so the page's text was saved instead." } ?? ""
         let keptText = String(text.prefix(20_000))
 
@@ -285,6 +303,7 @@ final class TopicStore: ObservableObject {
             answer = try? await AI.ask(system: Prompts.topicPicker(existing: names),
                                        user: "<material>\nTitle: \(title)\n\n\(text.prefix(3000))\n</material>")
         }
+        try Task.checkCancellation()
         let name = Self.cleanTopicName(answer ?? "", existing: names)
         let item = TopicItem(title: title.isEmpty ? "Notes" : title, url: url, notes: newNotes,
                              source: url == nil ? source : nil, originalText: keptText)
@@ -311,35 +330,46 @@ final class TopicStore: ObservableObject {
         guard let topic = data.topics.first(where: { $0.id == topicID }), !topic.items.isEmpty else { return }
         working = true
         report("Writing your study guide…")
-        Task {
+        workTask = Task {
             do {
                 let material = topic.items.map { "\($0.title)\n\($0.notes)" }.joined(separator: "\n\n")
                 let parts = material.chunks(of: AI.chunkSize)
                 var guides: [String] = []
                 var cards: [Flashcard] = []
                 for (index, part) in parts.enumerated() {
+                    try Task.checkCancellation()
                     if parts.count > 1 { report("Writing your study guide… (part \(index + 1) of \(parts.count))") }
                     let prompt = "Topic: \(topic.name)\n\n<notes>\n\(part)\n</notes>"
                     guides.append(try await AI.ask(system: Prompts.studyGuide, user: prompt, effort: "medium")
                         .trimmingCharacters(in: .whitespacesAndNewlines))
                     cards += Self.parseCards(try await AI.ask(system: Prompts.flashcards, user: prompt))
                 }
-                guard let index = data.topics.firstIndex(where: { $0.id == topicID }) else { return }
+                try Task.checkCancellation()
+                guard let index = data.topics.firstIndex(where: { $0.id == topicID }) else {
+                    working = false
+                    workTask = nil
+                    return
+                }
                 let guide = guides.joined(separator: "\n\n")
                 data.topics[index].guide = guide
                 data.topics[index].cards = cards
                 data.topics[index].updatedAt = Date()
                 save()
                 do {
-                    try AppleNotes.replaceNote(named: AppleNotes.guideNoteName(for: topic.name), markdown: guide)
+                    try AppleNotes.replaceGuide(topic: topic.name, markdown: guide)
                     report("Study guide ready, with \(cards.count) flashcards (also in the Notes app).")
                 } catch {
                     report("Study guide ready. \(error.localizedDescription)", isError: true)
                 }
             } catch {
-                report(error.localizedDescription, isError: true)
+                if Task.isCancelled || error is CancellationError {
+                    report("Stopped. Your study guide wasn't changed.")
+                } else {
+                    report(error.localizedDescription, isError: true)
+                }
             }
             working = false
+            workTask = nil
         }
     }
 

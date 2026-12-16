@@ -92,6 +92,8 @@ enum AppleAI {
             return text
         } catch let error as AIError {
             throw error
+        } catch is CancellationError {
+            throw CancellationError()
         } catch {
             throw AIError.api("Apple Intelligence: \(error.localizedDescription)")
         }

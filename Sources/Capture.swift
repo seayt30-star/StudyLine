@@ -125,17 +125,29 @@ enum ScreenCapture {
     }
 }
 
+/// A panel that can be clicked (for the Stop button) without switching away from your app.
+private final class ToastPanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+}
+
 /// A small message in the top-right corner that fades away, so ⌥⌃3 doesn't interrupt you.
 @MainActor
 enum Toast {
     private static var panel: NSPanel?
     private static var hideTask: Task<Void, Never>?
 
-    static func show(_ message: String, isError: Bool = false, seconds: Double = 4) {
+    /// Pass `onStop` to show a Stop button.
+    static func show(_ message: String, isError: Bool = false, seconds: Double = 4,
+                     onStop: (() -> Void)? = nil) {
         let view = HStack(alignment: .top, spacing: 8) {
             Image(systemName: isError ? "exclamationmark.triangle.fill" : "graduationcap.fill")
                 .foregroundColor(isError ? .orange : .accentColor)
-            Text(message).fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 8) {
+                Text(message).fixedSize(horizontal: false, vertical: true)
+                if let onStop {
+                    Button("Stop") { onStop() }
+                }
+            }
         }
         .padding(12)
         .frame(width: 320, alignment: .leading)
@@ -144,25 +156,34 @@ enum Toast {
 
         let hosting = NSHostingView(rootView: view)
         let size = hosting.fittingSize
-        let panel = self.panel ?? {
-            let p = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
-                            backing: .buffered, defer: false)
+        let panel = self.panel ?? { () -> NSPanel in
+            let p = ToastPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
+                               backing: .buffered, defer: false)
             p.level = .statusBar
             p.isOpaque = false
             p.backgroundColor = .clear
             p.hasShadow = true
-            p.ignoresMouseEvents = true
             p.collectionBehavior = [.canJoinAllSpaces, .transient]
             return p
         }()
         self.panel = panel
+        panel.ignoresMouseEvents = onStop == nil
         panel.contentView = hosting
         if let screen = NSScreen.main?.visibleFrame {
             panel.setFrame(NSRect(x: screen.maxX - size.width - 16, y: screen.maxY - size.height - 10,
                                   width: size.width, height: size.height), display: true)
         }
         panel.orderFrontRegardless()
+        scheduleHide(after: seconds)
+    }
 
+    static func hide() {
+        hideTask?.cancel()
+        panel?.orderOut(nil)
+    }
+
+    private static func scheduleHide(after seconds: Double) {
+        guard let panel else { return }
         hideTask?.cancel()
         hideTask = Task {
             try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))

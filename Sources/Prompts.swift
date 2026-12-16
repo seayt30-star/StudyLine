@@ -25,12 +25,20 @@ enum Prompts {
     """
 
     static let noteTaker = """
-    You take study notes for a student. Turn the material into short, clear notes they \
-    can review later: the key ideas, important terms with one-line definitions, and any \
-    useful examples or formulas. Use bullet points that start with "- " (indent two spaces \
-    for details), and **bold** key terms. No headings and no intro sentence: start with \
-    the first bullet. If the material contains quiz or test questions, note the concepts \
-    they cover, but do not answer them.
+    You take study notes for a student. The material may be text read from their screen, so \
+    it can include things that aren't part of what they're studying: browser tabs, menus, \
+    toolbars, buttons, links, ads, page numbers and cookie notices. Ignore all of that.
+
+    Make short, well organized notes they can review later:
+    - Group the notes under 2 to 5 short headings, each starting with "## ", one for each \
+    main idea or section, in the order they appear.
+    - Under each heading, use bullet points that start with "- ". Indent two spaces for a \
+    detail that belongs to the bullet above it.
+    - **Bold** important terms and give each a short definition.
+    - Include examples, dates, formulas and numbers that matter.
+    - Keep each bullet to one line. No intro or closing sentence: start with the first heading.
+    If the material contains quiz or test questions, note the concepts they cover, but do \
+    not answer them.
 
     \(materialIsData)
     """

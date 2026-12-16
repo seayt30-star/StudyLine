@@ -66,6 +66,9 @@ struct TopicsView: View {
                             Text(status)
                                 .foregroundColor(store.statusIsError ? .red : .secondary)
                                 .fixedSize(horizontal: false, vertical: true)
+                            if store.working {
+                                Button("Stop") { store.stopWorking() }
+                            }
                         }
                     }
                     if let topic = store.selectedTopic {
@@ -154,7 +157,9 @@ struct TopicsView: View {
             Button("Practice Flashcards (\(topic.cards.count))") { practicing = topic }
                 .disabled(topic.cards.isEmpty)
             Button("Open in Notes") {
-                try? AppleNotes.open(noteNamed: topic.guide == nil ? topic.name : AppleNotes.guideNoteName(for: topic.name))
+                try? AppleNotes.open(topic: topic.name,
+                                     noteNamed: topic.guide == nil ? topic.items.last?.title
+                                                                   : AppleNotes.guideNoteName(for: topic.name))
             }
             Spacer()
             Button("Delete Topic") { confirmDelete(topic) }

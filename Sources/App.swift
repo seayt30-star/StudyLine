@@ -62,6 +62,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var topicsWindow: NSWindow?
     private var settingsWindow: NSWindow?
     private var toggleIconItem: NSMenuItem!
+    /// ⌥⌃3's work in progress, so it can be stopped.
+    private var captureTask: Task<Void, Never>?
 
     private var iconHidden: Bool {
         get { UserDefaults.standard.bool(forKey: "iconHidden") }
@@ -88,13 +90,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         hotKeys.register(id: 4, keyCode: kVK_ANSI_0) { [weak self] in self?.toggleIcon() }
 
         // Open Settings at the start until the AI and screen reading are set up.
-        if (!AI.onDevice && Keychain.get(AI.claudeKeyName) == nil) || !ScreenCapture.hasPermission { openSettings() }
+        if (!AI.onDevice && Keychain.get(AI.claudeKeyName) == nil) || !ScreenCapture.hasPermission {
+            openSettings()
+        } else {
+            Toast.show("Study Helper is on. It's the 🎓 in the top bar. Press ⌥⌃3 on anything you're studying to save it.",
+                       seconds: 6)
+        }
         Task { await account.sync() }
     }
 
     // Opening the app again (from Applications or Spotlight) brings a hidden icon back.
+    // It also opens My Topics, so you can see it's running.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         setIconHidden(false)
+        openTopics()
         return true
     }
 
@@ -110,6 +119,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         _ = add("Explain Copied Question", #selector(openExplain), "1", [.option, .control])
         _ = add("Practice Quiz…", #selector(openQuiz), "2", [.option, .control])
         _ = add("Save What's on Screen", #selector(captureScreen), "3", [.option, .control])
+        _ = add("Stop Making Notes", #selector(stopWorking), "", [])
         _ = add("Add Copied Text to a Topic…", #selector(sortCopiedPage), "", [])
         _ = add("My Topics & Study Guides", #selector(openTopics), "", [])
         menu.addItem(.separator())
@@ -171,21 +181,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// ⌥⌃3: reads the front window, makes notes and saves them to a topic, without opening anything.
     @objc func captureScreen() {
+        if captureTask != nil {
+            Toast.show("Still making notes on the last page. Wait for it to finish, or stop it.",
+                       seconds: 6, onStop: { [weak self] in self?.stopWorking() })
+            return
+        }
         // Read these before anything else, while the window you're studying is still in front.
         let window = ScreenCapture.frontWindow()
         let page = window.flatMap { frontBrowserPage(bundleID: $0.bundleID) }
+        let stop: () -> Void = { [weak self] in self?.stopWorking() }
 
-        Task {
+        captureTask = Task {
+            defer { captureTask = nil }
             do {
                 guard #available(macOS 14.0, *) else { throw ScreenCapture.CaptureError.needsNewerMac }
                 guard let window else { throw ScreenCapture.CaptureError.noWindow }
                 let title = page?.title ?? (window.title.isEmpty ? window.appName : window.title)
-                Toast.show("Reading “\(title)”…", seconds: 60)
+                Toast.show("Reading “\(title)”…", seconds: 60, onStop: stop)
                 let text = try await ScreenCapture.text(in: window)
                 let source = window.title.isEmpty ? window.appName : "\(window.appName) – \(window.title)"
-                Toast.show("Making notes on “\(title)”…", seconds: 180)
+                try Task.checkCancellation()
+                Toast.show("Making notes on “\(title)”…", seconds: 300, onStop: stop)
                 let message = try await store.autoSave(title: title, url: page?.url, source: source, text: text)
                 Toast.show(message + "\nScrolled down? Press ⌥⌃3 again to add more.", seconds: 8)
+            } catch is CancellationError {
+                Toast.show("Stopped. Nothing was saved.", seconds: 4)
             } catch let error as ScreenCapture.CaptureError where error == .noPermission {
                 ScreenCapture.requestPermission()
                 Toast.show(error.localizedDescription, isError: true, seconds: 20)
@@ -198,6 +218,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 Toast.show("Couldn't save that: \(error.localizedDescription)", isError: true, seconds: 12)
             }
         }
+    }
+
+    /// Stops ⌥⌃3 notes or a study guide that's being made. Nothing half-done is saved.
+    @objc func stopWorking() {
+        captureTask?.cancel()
+        store.stopWorking()
     }
 
     /// Takes copied text and lets you choose its topic.

@@ -1,7 +1,11 @@
 import AppKit
 
-/// Saves topics and study guides in the Mac's Notes app, in a "Study Helper" folder:
-/// one note per topic, plus one "… – Study Guide" note per guide. Call it from the main thread.
+/// Saves to the Mac's Notes app, organized like this:
+///   Study Helper (folder)
+///     Cell Biology (folder, one per topic)
+///       Cell Biology – Study Guide
+///       Photosynthesis – Google Docs   (one note per page or file you saved)
+/// Call it from the main thread.
 enum AppleNotes {
     static let folder = "Study Helper"
 
@@ -14,59 +18,74 @@ enum AppleNotes {
 
     static func guideNoteName(for topic: String) -> String { "\(topic) – Study Guide" }
 
-    /// Adds a section (title, date, source link, notes) to the end of the topic's note.
+    /// AppleScript that makes sure "Study Helper" → topic folder exists and puts it in `topicFolder`.
+    private static func folderScript(topic: String) -> String {
+        """
+        if not (exists folder \(quoted(folder))) then make new folder with properties {name:\(quoted(folder))}
+        set rootFolder to folder \(quoted(folder))
+        if not (exists folder \(quoted(topic)) of rootFolder) then make new folder at rootFolder with properties {name:\(quoted(topic))}
+        set topicFolder to folder \(quoted(topic)) of rootFolder
+        """
+    }
+
+    /// Saves notes about one page or file as its own note in the topic's folder.
+    /// Saving the same page again adds the new notes to the end of that note.
     static func addSection(topic: String, title: String, link: String?, notes: String) throws {
         let date = DateFormatter.localizedString(from: Date(), dateStyle: .medium, timeStyle: .short)
-        var html = "<div><br></div><h2>\(escape(title))</h2><div><i>\(escape(date))</i>"
+        var source = "<div><i>\(escape(date))</i>"
         if let link, let safe = safeLink(link) {
-            html += " · <a href=\"\(escape(safe))\">\(escape(safe))</a>"
+            source += " · <a href=\"\(escape(safe))\">Open the page</a>"
         }
-        html += "</div>" + markdownToHTML(notes)
+        source += "</div><div><br></div>"
+        let firstTime = "<h1>\(escape(title))</h1>" + source + markdownToHTML(notes)
+        let more = "<div><br></div><h2>More, added \(escape(date))</h2>" + markdownToHTML(notes)
 
-        let note = quoted(topic)
+        let note = quoted(title)
         try run("""
         tell application "Notes"
             tell default account
-                if not (exists folder \(quoted(folder))) then make new folder with properties {name:\(quoted(folder))}
-                tell folder \(quoted(folder))
-                    if exists note \(note) then
-                        set body of note \(note) to (body of note \(note)) & \(quoted(html))
-                    else
-                        make new note with properties {name:\(note), body:\(quoted("<h1>\(escape(topic))</h1>" + html))}
-                    end if
-                end tell
+                \(folderScript(topic: topic))
+                if exists note \(note) of topicFolder then
+                    set body of note \(note) of topicFolder to (body of note \(note) of topicFolder) & \(quoted(more))
+                else
+                    make new note at topicFolder with properties {name:\(note), body:\(quoted(firstTime))}
+                end if
             end tell
         end tell
         """)
     }
 
-    /// Creates or replaces a whole note (used for study guides).
-    static func replaceNote(named name: String, markdown: String) throws {
+    /// Creates or replaces the topic's study guide note.
+    static func replaceGuide(topic: String, markdown: String) throws {
+        let name = guideNoteName(for: topic)
         let html = "<h1>\(escape(name))</h1>" + markdownToHTML(markdown)
         let note = quoted(name)
         try run("""
         tell application "Notes"
             tell default account
-                if not (exists folder \(quoted(folder))) then make new folder with properties {name:\(quoted(folder))}
-                tell folder \(quoted(folder))
-                    if exists note \(note) then
-                        set body of note \(note) to \(quoted(html))
-                    else
-                        make new note with properties {name:\(note), body:\(quoted(html))}
-                    end if
-                end tell
+                \(folderScript(topic: topic))
+                if exists note \(note) of topicFolder then
+                    set body of note \(note) of topicFolder to \(quoted(html))
+                else
+                    make new note at topicFolder with properties {name:\(note), body:\(quoted(html))}
+                end if
             end tell
         end tell
         """)
     }
 
-    /// Opens the Notes app at the given note.
-    static func open(noteNamed name: String) throws {
+    /// Opens the Notes app at a note in the topic's folder (or the folder itself).
+    static func open(topic: String, noteNamed name: String?) throws {
         try run("""
         tell application "Notes"
             activate
             try
-                show note \(quoted(name)) of folder \(quoted(folder)) of default account
+                set topicFolder to folder \(quoted(topic)) of folder \(quoted(folder)) of default account
+                try
+                    show note \(quoted(name ?? "")) of topicFolder
+                on error
+                    show topicFolder
+                end try
             end try
         end tell
         """)
@@ -110,21 +129,36 @@ enum AppleNotes {
         escape(text).replacingOccurrences(of: #"\*\*(.+?)\*\*"#, with: "<b>$1</b>", options: .regularExpression)
     }
 
-    /// Turns the AI's simple Markdown (headings, bullets, **bold**) into HTML for Notes.
+    /// Turns the AI's simple Markdown (headings, bullets, **bold**) into HTML for Notes,
+    /// with real headings and bulleted lists.
     static func markdownToHTML(_ markdown: String) -> String {
-        markdown.components(separatedBy: "\n").map { line -> String in
+        var html = ""
+        var depth = 0 // how many lists are open
+        func closeLists(to level: Int) {
+            while depth > level { html += "</ul>"; depth -= 1 }
+        }
+        for line in markdown.components(separatedBy: "\n") {
             let trimmed = line.trimmingCharacters(in: .whitespaces)
-            if trimmed.isEmpty { return "" }
+            if trimmed.isEmpty { continue }
             if trimmed.hasPrefix("#") {
+                closeLists(to: 0)
                 let heading = trimmed.drop { $0 == "#" }.trimmingCharacters(in: .whitespaces)
-                return "<h3>\(inline(heading))</h3>"
+                html += "<div><br></div><h2>\(inline(heading))</h2>"
+                continue
             }
-            for bullet in ["- ", "* ", "• "] where trimmed.hasPrefix(bullet) {
-                let level = line.prefix { $0 == " " || $0 == "\t" }.count / 2
-                let pad = String(repeating: "&nbsp;&nbsp;&nbsp;&nbsp;", count: level)
-                return "<div>\(pad)• \(inline(String(trimmed.dropFirst(bullet.count))))</div>"
+            if let bullet = ["- ", "* ", "• "].first(where: { trimmed.hasPrefix($0) }) {
+                let indent = line.prefix { $0 == " " || $0 == "\t" }
+                    .reduce(0) { $0 + ($1 == "\t" ? 2 : 1) }
+                let level = min(indent / 2, depth) + 1 // at most one level deeper than before
+                while depth < level { html += "<ul>"; depth += 1 }
+                closeLists(to: level)
+                html += "<li>\(inline(String(trimmed.dropFirst(bullet.count))))</li>"
+                continue
             }
-            return "<div>\(inline(trimmed))</div>"
-        }.joined()
+            closeLists(to: 0)
+            html += "<div>\(inline(trimmed))</div>"
+        }
+        closeLists(to: 0)
+        return html
     }
 }
