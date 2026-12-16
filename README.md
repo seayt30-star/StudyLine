@@ -2,13 +2,11 @@
 
 ## Download
 
-Open **[Releases → Latest build](../../releases/tag/latest)** and download:
-- **StudyHelper-Mac.zip**: the Mac app (this page).
-- **StudyHelper-Chrome.zip**: the Chrome extension for Chromebooks, Macs and Windows. See [chrome/README.md](chrome/README.md).
+Open **[Releases → Latest build](../../releases/tag/latest)** and download **StudyHelper-Mac.zip**.
 
----
+(A Chrome extension for Chromebooks is in progress on the `chrome-extension` branch.)
 
-## Mac app
+## What it does
 
 A small Mac menu bar app (a graduation-cap icon next to your clock) for studying. It explains
 ideas, sorts what you read into topics, and turns them into study guides and flashcards.
@@ -58,6 +56,6 @@ Go to **System Settings → Privacy & Security** and click **Open Anyway**. The 
 save notes, choose **Allow** when macOS asks about controlling Notes.
 
 ## Code
-`chrome/` has the Chrome extension and its optional server. `Sources/` has the Mac app code: `App.swift` (menu and shortcuts), `Topics.swift` (topics, study guides,
+`Sources/` has the app code: `App.swift` (menu and shortcuts), `Topics.swift` (topics, study guides,
 flashcards), `Account.swift` (email accounts and sync), `AI.swift` (Apple Intelligence or Claude),
 `AppleNotes.swift`, `Prompts.swift`, and the windows in `TopicsView.swift` and `StudyViews.swift`.
