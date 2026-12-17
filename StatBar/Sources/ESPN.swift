@@ -174,6 +174,56 @@ enum ESPN {
         return result
     }
 
+    // MARK: Season stats
+
+    /// A player's stats this season. In basketball they're per-game averages; in other
+    /// sports most are season totals (yards, goals, home runs).
+    struct SeasonStats {
+        let labels: [String]
+        let values: [String]
+        let perGame: Bool
+
+        func value(for label: String) -> String? {
+            guard let i = labels.firstIndex(of: label), i < values.count else { return nil }
+            let v = values[i]
+            return v.isEmpty || v == "--" ? nil : v
+        }
+
+        /// Like "21.3 PTS · 8.1 REB · 5.2 AST".
+        func summary(sport: String) -> String {
+            let wanted = ESPN.seasonFavorites[sport] ?? []
+            var parts = wanted.compactMap { label in value(for: label).map { "\($0) \(label)" } }
+            if parts.isEmpty {
+                parts = zip(labels, values).filter { $0.0 != "GP" && !$0.1.isEmpty }.prefix(4).map { "\($0.1) \($0.0)" }
+            }
+            return parts.prefix(4).joined(separator: " · ")
+        }
+    }
+
+    fileprivate static let seasonFavorites: [String: [String]] = [
+        "basketball": ["PTS", "REB", "AST", "STL", "BLK"],
+        "football": ["YDS", "TD", "INT", "REC", "CAR"],
+        "hockey": ["G", "A", "PTS", "+/-"],
+        "baseball": ["AVG", "HR", "RBI", "ERA", "W", "K"],
+    ]
+
+    /// This season's stats for one player, or nil if ESPN doesn't have them.
+    static func season(in league: League, athleteID: String) async throws -> SeasonStats? {
+        guard let url = URL(string: "https://site.web.api.espn.com/apis/common/v3/sports/\(league.id)/athletes/\(athleteID)/overview")
+        else { return nil }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 20
+        let (data, response) = try await URLSession.shared.data(for: request)
+        if let http = response as? HTTPURLResponse, http.statusCode != 200 { throw Problem.http(http.statusCode) }
+        let json = dict(try JSONSerialization.jsonObject(with: data))
+        let statistics = dict(json["statistics"])
+        let labels = list(statistics["labels"]).map { text($0) }
+        // The first split is this season (the others are things like career totals).
+        let values = list(dict(list(statistics["splits"]).first)["stats"]).map { text($0) }
+        guard !labels.isEmpty, labels.count == values.count else { return nil }
+        return SeasonStats(labels: labels, values: values, perGame: league.id.hasPrefix("basketball/"))
+    }
+
     // MARK: Turning stats into short text
 
     /// The stats worth showing, in order. Anything a sport doesn't have is skipped.

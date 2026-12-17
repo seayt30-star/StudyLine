@@ -30,6 +30,7 @@ struct PanelView: View {
             ForEach(sortedPlayers) { player in
                 PlayerCard(player: player,
                            status: tracker.status[player.id],
+                           season: tracker.season[player.id],
                            pinned: tracker.pinnedID == player.id,
                            togglePin: {
                                tracker.pinnedID = tracker.pinnedID == player.id ? nil : player.id
@@ -126,6 +127,7 @@ struct PanelView: View {
 struct PlayerCard: View {
     let player: TrackedPlayer
     let status: PlayerStatus?
+    let season: ESPN.SeasonStats?
     let pinned: Bool
     let togglePin: () -> Void
 
@@ -157,13 +159,23 @@ struct PlayerCard: View {
                         }
                         HStack(spacing: 6) {
                             ForEach(Array(group.stats.enumerated()), id: \.offset) { _, stat in
-                                StatTile(value: stat.value, label: stat.label)
+                                StatTile(value: stat.value, label: stat.label,
+                                         average: season?.perGame == true ? season?.value(for: stat.label) : nil)
                             }
                         }
                     }
                 }
             } else if let note = noteText {
                 Text(note).font(.callout).foregroundStyle(.secondary)
+            }
+
+            if let seasonLine {
+                HStack(spacing: 5) {
+                    Image(systemName: "chart.line.uptrend.xyaxis")
+                    Text(seasonLine).monospacedDigit()
+                }
+                .font(.caption)
+                .foregroundStyle(.secondary)
             }
         }
         .padding(12)
@@ -204,6 +216,15 @@ struct PlayerCard: View {
         }
     }
 
+    /// Like "Season avg: 21.3 PTS · 8.1 REB · 5.2 AST".
+    private var seasonLine: String? {
+        guard let season, let league = player.league else { return nil }
+        let sport = String(league.id.split(separator: "/").first ?? "")
+        let summary = season.summary(sport: sport)
+        guard !summary.isEmpty else { return nil }
+        return (season.perGame ? "Season avg: " : "This season: ") + summary
+    }
+
     private var noteText: String? {
         guard let status else { return "Loading…" }
         switch status.state {
@@ -237,6 +258,14 @@ struct PlayerCard: View {
 struct StatTile: View {
     let value: String
     let label: String
+    /// Their season average for this stat, if there is one.
+    var average: String? = nil
+
+    /// True when tonight's number is at or above their average.
+    private var beatingAverage: Bool {
+        guard let average, let now = Double(value), let avg = Double(average) else { return false }
+        return now >= avg
+    }
 
     var body: some View {
         VStack(spacing: 1) {
@@ -245,9 +274,16 @@ struct StatTile: View {
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
+                .foregroundStyle(beatingAverage ? Color.green : Color.primary)
             Text(label)
                 .font(.caption2.weight(.medium))
                 .foregroundStyle(.secondary)
+            if let average {
+                Text("avg \(average)")
+                    .font(.system(size: 9, weight: .medium))
+                    .monospacedDigit()
+                    .foregroundStyle(beatingAverage ? Color.green : Color.secondary)
+            }
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 6)

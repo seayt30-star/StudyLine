@@ -28,6 +28,9 @@ struct PlayerStatus {
 final class Tracker: ObservableObject {
     @Published private(set) var players: [TrackedPlayer] = []
     @Published private(set) var status: [String: PlayerStatus] = [:]
+    /// This season's stats, by player ID. Fetched again every 6 hours.
+    @Published private(set) var season: [String: ESPN.SeasonStats] = [:]
+    private var seasonFetched: [String: Date] = [:]
     /// The player shown in the top bar (nil: whoever is playing now).
     @Published var pinnedID: String? {
         didSet { UserDefaults.standard.set(pinnedID, forKey: "pinnedPlayer"); onUpdate?() }
@@ -59,6 +62,8 @@ final class Tracker: ObservableObject {
     func remove(_ player: TrackedPlayer) {
         players.removeAll { $0.id == player.id && $0.leagueID == player.leagueID }
         status[player.id] = nil
+        season[player.id] = nil
+        seasonFetched[player.id] = nil
         if pinnedID == player.id { pinnedID = nil }
         save()
         onUpdate?()
@@ -171,5 +176,23 @@ final class Tracker: ObservableObject {
         problem = failure
         lastUpdated = Date()
         onUpdate?()
+        await refreshSeasons()
+    }
+
+    /// Season stats change at most once a game, so they're fetched rarely.
+    private func refreshSeasons() async {
+        var changed = false
+        for player in players {
+            guard let league = player.league else { continue }
+            if let fetched = seasonFetched[player.id], Date().timeIntervalSince(fetched) < 6 * 3600 { continue }
+            seasonFetched[player.id] = Date()
+            if let stats = try? await ESPN.season(in: league, athleteID: player.id) {
+                season[player.id] = stats
+                changed = true
+            } else {
+                seasonFetched[player.id] = Date().addingTimeInterval(-6 * 3600 + 600) // try again in 10 minutes
+            }
+        }
+        if changed { onUpdate?() }
     }
 }
