@@ -12,7 +12,7 @@ APP="Stat Bar.app"
 rm -rf "$APP" build StatBar.zip
 mkdir -p build "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
-FLAGS=(-O -parse-as-library -framework AppKit -framework SwiftUI)
+FLAGS=(-O -parse-as-library -framework AppKit -framework SwiftUI -framework ServiceManagement)
 
 echo "Building for Apple silicon..."
 swiftc "${FLAGS[@]}" -target arm64-apple-macos13 Sources/*.swift -o build/arm64

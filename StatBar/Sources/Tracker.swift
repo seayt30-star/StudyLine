@@ -35,6 +35,10 @@ final class Tracker: ObservableObject {
     @Published var pinnedID: String? {
         didSet { UserDefaults.standard.set(pinnedID, forKey: "pinnedPlayer"); onUpdate?() }
     }
+    /// Show the live stat line next to the + (off: just the +, which takes the least room).
+    @Published var showStatsInBar: Bool = UserDefaults.standard.object(forKey: "showStatsInBar") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(showStatsInBar, forKey: "showStatsInBar"); onUpdate?() }
+    }
     @Published private(set) var problem: String?
     @Published private(set) var lastUpdated: Date?
 

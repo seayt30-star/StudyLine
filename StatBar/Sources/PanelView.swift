@@ -5,6 +5,8 @@ struct PanelView: View {
     @ObservedObject var tracker: Tracker
     let openManage: () -> Void
     let quit: () -> Void
+    @State private var opensAtLogin = LoginItem.isOn
+    @State private var loginProblem: String?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -23,6 +25,7 @@ struct PanelView: View {
             footer
         }
         .frame(width: 360)
+        .onAppear { opensAtLogin = LoginItem.isOn }
     }
 
     private var cards: some View {
@@ -104,8 +107,22 @@ struct PanelView: View {
             Button(action: { tracker.refreshNow() }) {
                 Label("Refresh", systemImage: "arrow.clockwise")
             }
+            Menu {
+                Toggle("Show Stats Next to +", isOn: $tracker.showStatsInBar)
+                Toggle("Open at Login", isOn: Binding(
+                    get: { opensAtLogin },
+                    set: { on in
+                        loginProblem = LoginItem.set(on)
+                        opensAtLogin = LoginItem.isOn
+                    }))
+            } label: {
+                Label("Settings", systemImage: "gearshape")
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
             Spacer()
-            if let problem = tracker.problem {
+            if let problem = loginProblem ?? tracker.problem {
                 Image(systemName: "exclamationmark.triangle.fill")
                     .foregroundStyle(.orange)
                     .help(problem)

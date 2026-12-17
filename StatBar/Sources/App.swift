@@ -2,7 +2,23 @@
 // Click the + to see every player you follow; the top bar shows one of them live.
 
 import AppKit
+import ServiceManagement
 import SwiftUI
+
+/// "Open at Login", using macOS's own login items list.
+enum LoginItem {
+    static var isOn: Bool { SMAppService.mainApp.status == .enabled }
+
+    /// Returns a message if it didn't work.
+    static func set(_ on: Bool) -> String? {
+        do {
+            if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+            return nil
+        } catch {
+            return "Couldn't change this here. Add Stat Bar in System Settings → General → Login Items instead."
+        }
+    }
+}
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -21,8 +37,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 .withSymbolConfiguration(config)
             button.imagePosition = .imageLeading
             statusItem.behavior = [] // can't be dragged off the menu bar by accident
-            button.action = #selector(togglePanel)
+            button.action = #selector(clicked)
             button.target = self
+            button.sendAction(on: [.leftMouseUp, .rightMouseUp]) // right-click shows a quick menu
         }
 
         popover.behavior = .transient // closes when you click somewhere else
@@ -39,6 +56,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         updateTitle()
 
         if tracker.players.isEmpty { openManage() }
+
+        // First time: open at login, so the stats keep updating after you restart your Mac.
+        if !UserDefaults.standard.bool(forKey: "askedLogin") {
+            UserDefaults.standard.set(true, forKey: "askedLogin")
+            _ = LoginItem.set(true)
+        }
     }
 
     /// The text next to the + : the featured player's live stats. Kept short, because macOS
@@ -55,6 +78,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             case .noGame: title = ""
             }
         }
+        if !tracker.showStatsInBar { title = "" }
         if title.count > 26 { title = String(title.prefix(25)) + "…" }
         button.attributedTitle = NSAttributedString(
             string: title.isEmpty ? "" : " " + title,
@@ -92,7 +116,50 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return time.replacingOccurrences(of: #" [A-Z]{2,4}$"#, with: "", options: .regularExpression)
     }
 
-    @objc private func togglePanel() {
+    @objc private func clicked() {
+        if NSApp.currentEvent?.type == .rightMouseUp {
+            showQuickMenu()
+        } else {
+            togglePanel()
+        }
+    }
+
+    /// Right-click on the +: the basics, in case you just want to refresh or quit.
+    private func showQuickMenu() {
+        popover.performClose(nil)
+        let menu = NSMenu()
+        menu.addItem(withTitle: "Refresh Now", action: #selector(refreshFromMenu), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "Players…", action: #selector(openManageFromMenu), keyEquivalent: "").target = self
+        let stats = menu.addItem(withTitle: "Show Stats Next to +", action: #selector(toggleStatsInBar), keyEquivalent: "")
+        stats.target = self
+        stats.state = tracker.showStatsInBar ? .on : .off
+        let login = menu.addItem(withTitle: "Open at Login", action: #selector(toggleLogin), keyEquivalent: "")
+        login.target = self
+        login.state = LoginItem.isOn ? .on : .off
+        menu.addItem(.separator())
+        menu.addItem(withTitle: "Quit Stat Bar", action: #selector(quitApp), keyEquivalent: "q").target = self
+        // Show the menu under the +, then go back to opening the panel on a normal click.
+        statusItem.menu = menu
+        statusItem.button?.performClick(nil)
+        statusItem.menu = nil
+    }
+
+    @objc private func refreshFromMenu() { tracker.refreshNow() }
+    @objc private func openManageFromMenu() { openManage() }
+    @objc private func toggleStatsInBar() { tracker.showStatsInBar.toggle() }
+    @objc private func quitApp() { NSApp.terminate(nil) }
+
+    @objc private func toggleLogin() {
+        if let problem = LoginItem.set(!LoginItem.isOn) {
+            let alert = NSAlert()
+            alert.messageText = "Open at Login"
+            alert.informativeText = problem
+            NSApp.activate(ignoringOtherApps: true)
+            alert.runModal()
+        }
+    }
+
+    private func togglePanel() {
         guard let button = statusItem.button else { return }
         if popover.isShown {
             popover.performClose(nil)
